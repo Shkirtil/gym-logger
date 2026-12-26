@@ -3,6 +3,9 @@ import {DAYS, LIFTS, picOf} from './plan.js';
 import {newState, isDone, isExtra, isOff, mainExercises, stepOf, nextDay, mustAskDay, trained, inComeback, comebackNumber, defaultLift,
   suggest, nextExercise, fmtDate, unit, summary, notDone, cleanImport} from './logic.js';
 
+import {homeCard, progressScreen, wireProgress} from './progress-view.js';
+import {targetOf} from './progress.js';
+
 const KEY = 'gym-logger', DAY_MS = 864e5;
 const count = s => `${s.sessions.length} workout${s.sessions.length === 1 ? '' : 's'}`;
 const $ = s => document.querySelector(s);
@@ -21,7 +24,7 @@ const thumb = lift => `<img class="thumb" src="pics/${picOf(lift)}-s.webp" alt="
 function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return newState();
-  try { const s = JSON.parse(raw); if (s.v === 1 && Array.isArray(s.sessions)) return s; } catch {}
+  try { const s = JSON.parse(raw); if (s.v === 1 && Array.isArray(s.sessions)) return {...newState(), ...s}; } catch {}
   localStorage.setItem(KEY + '-damaged', raw); // never throw data away silently
   return newState();
 }
@@ -31,8 +34,10 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch { toast('Could not save. Is your phone storage full?'); }
 }
+const toastBox = $('#toast');
 function toast(text) {
-  const t = $('#toast'); t.textContent = text; t.classList.add('show');
+  const t = toastBox; (sheet.open ? sheet : document.body).append(t); // stay above an open pop-up
+  t.textContent = text; t.classList.add('show');
   clearTimeout(toast.id); toast.id = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
@@ -81,6 +86,7 @@ function home() {
     <div class="body">
       <div class="big">Day ${day}</div><p class="muted">${esc(DAYS[day].title)}</p>
       ${inComeback(state, day) ? `<span class="tag">Comeback ${comebackNumber(state)} of 4: keep it easy</span>` : ''}
+      ${homeCard(state, Date.now())}
       ${since && Date.now() - since > 30 * DAY_MS ? '<button class="notice" data-act="export">No backup in the last 30 days. Tap to save one</button>' : ''}
       ${installEvent ? '<button class="notice" data-act="install">Install on this phone</button>' : ''}
       ${last ? `<button class="notice" data-act="last">Last: Day ${last.day}, ${esc(fmtDate(last.start))}</button>` : ''}
@@ -178,6 +184,9 @@ function finish() {
       ${newest ? '<button class="plain" data-act="reopen">Back to this workout</button>' : ''}</div></main>`;
 }
 
+const ui = {goal: null, lift: null}; // what is open on the Progress screen
+const progress = () => progressScreen(state, Date.now(), ui, {esc, ICON});
+
 let openLift = null;
 function settings() {
   const set = state.settings;
@@ -210,7 +219,7 @@ function render(scrollTo) {
   if (r === 'session' && !state.active) r = 'home';
   const old = $('.body'), same = app.dataset.route === r, top = same && old ? old.scrollTop : 0;
   const f = document.activeElement?.dataset ?? {}, extrasOpen = same && $('.extras')?.open;
-  app.innerHTML = ({session, finish, settings}[r] ?? home)();
+  app.innerHTML = ({session, finish, settings, progress}[r] ?? home)();
   app.dataset.route = r;
   if (extrasOpen) $('.extras').open = true;
   $('.body').scrollTop = top;
@@ -220,7 +229,7 @@ function render(scrollTo) {
     const el = $('#ex-' + state.active.current), label = el?.previousElementSibling;
     (label?.matches('.group-label') ? label : el)?.scrollIntoView({block: 'start'}); // keep the superset label in view
   }
-  tick(); wake();
+  wireProgress(app); tick(); wake();
 }
 const update = scroll => { if (state.active) state.active.touched = Date.now(); save(); render(scroll); };
 
@@ -238,7 +247,7 @@ function numberPad(title, value, label, done) {
   openSheet(`<h2>${esc(title)}</h2><div class="typed"></div><div class="pad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => `<button data-v="${k}" ${k === 'del' ? 'aria-label="Delete digit"' : ''}>${k === 'del' ? '⌫' : k}</button>`).join('')}</div><button class="primary" data-v="ok">OK</button>`, v => {
     if (v === 'ok') {
       const n = typed === '' ? value : Number(typed);
-      if (typed !== '' && !(n > 0 && n <= 500)) return toast('Enter a weight between 0 and 500 kg');
+      if (typed !== '' && !(n > 0 && n <= 500)) return toast('Enter a number between 0 and 500');
       sheet.close(); if (n) done(n); return;
     }
     if (v === 'del') typed = typed.slice(0, -1);
@@ -308,7 +317,42 @@ async function copy() {
   catch { openSheet(`<h2>Copy this text</h2><p class="copy">${esc(text).replaceAll('\n', '<br>')}</p><button class="wide">Close</button>`, () => sheet.close()); }
 }
 
+const dateValue = t => new Date(t).toLocaleDateString('sv-SE');
+const noon = value => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+// Workouts from before the app: they count for attendance only, because there are no weights.
+function pastSheet() {
+  const list = [...state.past].reverse().map(p => `<li><span>${esc(fmtDate(p.at))}, Day ${p.day}</span><button class="act" data-v="del" data-at="${p.at}">Remove</button></li>`).join('');
+  openSheet(`<h2>Add an earlier workout</h2><p class="muted">For workouts you did without the app. They count for your weeks, without weights.</p>
+    <input type="date" id="past-date" aria-label="Date" max="${dateValue(Date.now())}" value="${dateValue(Date.now() - DAY_MS)}">
+    <div class="seg"><button data-v="A">Add as Day A</button><button data-v="B">Add as Day B</button></div>
+    ${list ? `<ul class="lines">${list}</ul>` : ''}<button class="wide" data-v="close">Close</button>`, (v, b) => {
+    if (v === 'close') return sheet.close();
+    if (v === 'del') state.past = state.past.filter(p => p.at !== +b.dataset.at);
+    else {
+      const value = $('#past-date').value, at = value && noon(value);
+      if (!at || value > dateValue(Date.now())) return toast('Pick a date that is not in the future');
+      if ([...state.past.map(p => p.at), ...state.sessions.map(s => s.start)].some(t => dateValue(t) === value)) return toast('That day already has a workout');
+      state.past = [...state.past, {day: v, at}].sort((x, y) => x.at - y.at); toast('Added');
+    }
+    save(); render(); sheet.close(); pastSheet();
+  });
+}
+function dreamSheet() {
+  openSheet(`<h2>The dream</h2><p class="muted">What you want in the long run. It gets no deadline, and it stays on this phone.</p><input type="text" id="dream" maxlength="80" aria-label="The dream" value="${esc(state.dream)}"><button class="primary" data-v="ok">Save</button>`, () => {
+    state.dream = $('#dream').value.trim(); save(); sheet.close(); render();
+  });
+}
+
 const actions = {
+  progress: () => go('progress'),
+  dream: dreamSheet, past: pastSheet,
+  target: id => numberPad(`Target: ${LIFTS[id].name}`, targetOf(state, id), unit(id), kg => { state.targets[id] = kg; save(); render(); }),
+  'arm-target': () => numberPad('Target arm size', state.armTarget, 'cm', cm => { state.armTarget = cm; save(); render(); }),
+  measure: id => numberPad(id === 'arm' ? 'Arm size today' : 'Body weight today', state.body.findLast(b => b[id])?.[id], id === 'arm' ? 'cm' : 'kg', v => {
+    const today = dateValue(Date.now()), old = state.body.find(b => dateValue(b.at) === today); // a second entry on one day replaces the first
+    if (old) old[id] = v; else state.body.push({at: Date.now(), [id]: v});
+    save(); render(); toast('Saved');
+  }),
   home: () => go('home', true),
   settings: () => go('settings'),
   day: id => { state.nextDay = id; save(); render(); },
@@ -365,7 +409,10 @@ app.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) actions[b.dataset.act](b.dataset.id, b);
 });
+app.addEventListener('change', e => { if (e.target.dataset.change === 'lift') { ui.lift = e.target.value; render(); } });
 app.addEventListener('toggle', e => {
+  const g = e.target.dataset?.goal;
+  if (g) { if (e.target.open) ui.goal = g; else if (ui.goal === g) ui.goal = null; }
   if (e.target.matches?.('.lift')) { if (e.target.open) openLift = e.target.dataset.lift; else if (openLift === e.target.dataset.lift) openLift = null; }
 }, true);
 

@@ -5,6 +5,7 @@ const DAY_MS = 864e5;
 
 export const newState = () => ({
   v: 1, sessions: [], active: null, lastExport: null, nextDay: null,
+  past: [], targets: {}, armTarget: null, body: [], dream: '',
   settings: {steps: {}, old: {}, physio: {}, overhead: false},
 });
 
@@ -132,6 +133,14 @@ export function cleanImport(raw) {
   }
   out.lastExport = time(raw.lastExport);
   if (raw.nextDay === 'A' || raw.nextDay === 'B') out.nextDay = raw.nextDay;
+  // Goals and measurements
+  const list = x => Array.isArray(x) ? x : [];
+  out.past = list(raw.past).filter(p => p && Object.hasOwn(DAYS, p.day) && time(p.at)).map(p => ({day: p.day, at: p.at})).sort((a, b) => a.at - b.at);
+  out.body = list(raw.body).filter(b => b && time(b.at) && (num(b.arm) || num(b.kg)))
+    .map(b => ({at: b.at, ...(num(b.arm) && {arm: b.arm}), ...(num(b.kg) && {kg: b.kg})})).sort((a, b) => a.at - b.at);
+  out.armTarget = num(raw.armTarget);
+  if (typeof raw.dream === 'string') out.dream = raw.dream.slice(0, 80);
+  for (const k of Object.keys(LIFTS)) if (num(raw.targets?.[k])) out.targets[k] = raw.targets[k];
   const set = raw.settings || {};
   out.settings.overhead = !!set.overhead;
   for (const k of Object.keys(LIFTS)) {
