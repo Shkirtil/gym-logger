@@ -15,7 +15,7 @@ const ICON = {
   gear: svg('M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 106 0 3 3 0 10-6 0M5 17a3 3 0 106 0 3 3 0 10-6 0'),
 };
 
-const thumb = lift => `<img class="thumb" src="pics/${picOf(lift)}-s.webp" alt="" width="56" height="56">`;
+const thumb = lift => `<img class="thumb" src="pics/${picOf(lift)}-s.webp" alt="" decoding="sync" width="56" height="56">`;
 
 // ---------- Saving ----------
 function load() {
@@ -103,7 +103,7 @@ function exerciseHtml(ex) {
       <span class="kg">${i.kg != null ? `${i.kg} kg` : ''}</span></button>`;
   if (off) html += '<p class="info muted">Off for now. You can turn it on in Settings.</p>';
   else if (cur) {
-    html += `<div class="info"><img class="demo" src="pics/${picOf(i.lift)}.webp" alt="How to do it: ${esc(i.L.name)}">
+    html += `<div class="info"><img class="demo" decoding="sync" src="pics/${picOf(i.lift)}.webp" alt="How to do it: ${esc(i.L.name)}">
       <p>${esc(i.L.note ?? ex.note)}</p>${i.L.cue ? `<p class="muted">${esc(i.L.cue)}</p>` : ''}
       ${i.back ? '<p><b>If the pain is sharp, stop this exercise today.</b></p>' : ''}
       ${i.s.warn ? `<p><b>Your back felt off twice in a row here. ${ex.lifts.length > 1 ? 'Try the swap.' : 'Consider skipping it.'}</b></p>` : ''}
@@ -170,7 +170,7 @@ function finish() {
   const newest = s === state.sessions.at(-1) && !state.active && Date.now() - s.end < DAY_MS / 2;
   return `<main class="screen">
     <header class="top"><button class="icon" data-act="home" aria-label="Back to Home">${ICON.back}</button><h1>Day ${s.day}<small>${esc(fmtDate(s.start))}</small></h1></header>
-    <div class="body"><p class="muted">${done.length} exercises done</p>
+    <div class="body"><p class="muted">${done.length} exercise${done.length === 1 ? '' : 's'} done</p>
       <ul class="done-list">${done.map(e => { const x = s.entries[e.id]; return `<li><span>${esc(LIFTS[x.lift].name)}${x.top || x.back ? `<br><small class="muted">${[x.top && 'Top reps', x.back && 'Back felt off'].filter(Boolean).join(', ')}</small>` : ''}</span><span>${x.kg != null ? `${x.kg} ${unit(x.lift)}` : ''}</span></li>`; }).join('')}</ul>
       ${missed.length ? `<p class="muted">Not done: ${esc(missed.map(m => m.name + (m.back ? ' (back felt off)' : '')).join(', '))}</p>` : ''}</div>
     <div class="dock"><button class="primary" data-act="copy">Copy summary</button>
@@ -216,7 +216,10 @@ function render(scrollTo) {
   $('.body').scrollTop = top;
   if (f.act) document.querySelector(`#app [data-act="${f.act}"]${f.id ? `[data-id="${f.id}"]` : ''}${f.n ? `[data-n="${f.n}"]` : ''}`)?.focus({preventScroll: true});
   if (r === 'session' && (scrollTo || !same) && state.active.current)
-    $('#ex-' + state.active.current)?.scrollIntoView({block: 'start'});
+  {
+    const el = $('#ex-' + state.active.current), label = el?.previousElementSibling;
+    (label?.matches('.group-label') ? label : el)?.scrollIntoView({block: 'start'}); // keep the superset label in view
+  }
   tick(); wake();
 }
 const update = scroll => { if (state.active) state.active.touched = Date.now(); save(); render(scroll); };
