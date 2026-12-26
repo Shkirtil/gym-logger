@@ -1,0 +1,5 @@
+Most exercise pictures are adapted from Everkinetic (https://github.com/everkinetic/data),
+licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Changes: recoloured for a dark background, cropped, resized, and start and end positions combined.
+The pictures for face pull, plank, dead bug, side-lying leg raise, knee raise, chest-supported row
+and reverse fly machine were drawn for this app. All pictures here are shared under CC BY-SA 4.0.

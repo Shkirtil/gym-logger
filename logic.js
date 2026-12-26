@@ -4,18 +4,21 @@ import {DAYS, LIFTS} from './plan.js';
 const DAY_MS = 864e5;
 
 export const newState = () => ({
-  v: 1, sessions: [], active: null, lastExport: null,
+  v: 1, sessions: [], active: null, lastExport: null, nextDay: null,
   settings: {steps: {}, old: {}, physio: {}, overhead: false},
 });
 
 export const isDone = e => !!e && !e.skipped;
-const trained = s => Object.values(s.entries).some(isDone);
+export const trained = s => Object.values(s.entries).some(isDone);
 export const isOff = (state, ex) => !!ex.overhead && !state.settings.overhead;
 export const isExtra = (state, ex) => !!ex.optional || isOff(state, ex);
 export const mainExercises = (state, day) => DAYS[day].exercises.filter(e => !isExtra(state, e));
 export const stepOf = (state, lift) => state.settings.steps[lift] ?? LIFTS[lift].step;
 
+// The starting day is asked once. After that the days simply alternate.
+export const mustAskDay = state => !state.active && !state.nextDay && !state.sessions.some(trained);
 export function nextDay(state) {
+  if (state.nextDay) return state.nextDay;
   const last = state.sessions.filter(trained).at(-1);
   return last?.day === 'A' ? 'B' : 'A';
 }
@@ -128,6 +131,7 @@ export function cleanImport(raw) {
       drafts: {}, undo: [], timer: null, current: nextExercise(out, s.day, s.entries)};
   }
   out.lastExport = time(raw.lastExport);
+  if (raw.nextDay === 'A' || raw.nextDay === 'B') out.nextDay = raw.nextDay;
   const set = raw.settings || {};
   out.settings.overhead = !!set.overhead;
   for (const k of Object.keys(LIFTS)) {

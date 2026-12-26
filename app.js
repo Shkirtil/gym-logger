@@ -1,6 +1,6 @@
 // The screens and buttons. The rules live in logic.js, the plan in plan.js.
-import {DAYS, LIFTS} from './plan.js';
-import {newState, isDone, isExtra, isOff, mainExercises, stepOf, nextDay, inComeback, comebackNumber, defaultLift,
+import {DAYS, LIFTS, picOf} from './plan.js';
+import {newState, isDone, isExtra, isOff, mainExercises, stepOf, nextDay, mustAskDay, trained, inComeback, comebackNumber, defaultLift,
   suggest, nextExercise, fmtDate, unit, summary, notDone, cleanImport} from './logic.js';
 
 const KEY = 'gym-logger', DAY_MS = 864e5;
@@ -15,6 +15,8 @@ const ICON = {
   gear: svg('M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 106 0 3 3 0 10-6 0M5 17a3 3 0 106 0 3 3 0 10-6 0'),
 };
 
+const thumb = lift => `<img class="thumb" src="pics/${picOf(lift)}-s.webp" alt="" width="56" height="56">`;
+
 // ---------- Saving ----------
 function load() {
   const raw = localStorage.getItem(KEY);
@@ -23,7 +25,7 @@ function load() {
   localStorage.setItem(KEY + '-damaged', raw); // never throw data away silently
   return newState();
 }
-let state = load(), dayChoice = null, finished = null, installEvent = null, lastDone = 0;
+let state = load(), finished = null, installEvent = null, lastDone = 0;
 
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -59,12 +61,20 @@ const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const route = () => location.hash.slice(1) || 'home';
 const go = (r, replace) => { if (replace) history.replaceState(null, '', '#' + r); else location.hash = r; if (replace) render(); };
 
+function askDay() {
+  return `<main class="screen home">
+    <header class="top"><h1></h1><button class="icon" data-act="settings" aria-label="Settings">${ICON.gear}</button></header>
+    <div class="body"><h2 class="question">Which day do you start with?</h2><p class="muted">I only ask this once. After that the app picks the next day for you.</p></div>
+    <div class="dock">${['A', 'B'].map(d => `<button class="choice" data-act="day" data-id="${d}"><b>Day ${d}</b><span>${esc(DAYS[d].title)}</span></button>`).join('')}</div></main>`;
+}
+
 function home() {
-  const a = state.active, day = a?.day ?? dayChoice ?? nextDay(state), last = state.sessions.at(-1);
+  if (mustAskDay(state)) return askDay();
+  const a = state.active, day = a?.day ?? nextDay(state), last = state.sessions.at(-1);
   const since = state.lastExport ?? state.sessions[0]?.start;
   const list = mainExercises(state, day).map(ex => {
     const lift = defaultLift(state, ex), s = suggest(state, day, lift);
-    return `<li><span>${esc(LIFTS[lift].name)}</span><span>${s.kg != null ? `${s.up ? '↑ ' : ''}${s.kg} kg` : ''}</span></li>`;
+    return `<li>${thumb(lift)}<span>${esc(LIFTS[lift].name)}</span><span>${s.kg != null ? `${s.up ? '↑ ' : ''}${s.kg} kg` : ''}</span></li>`;
   }).join('');
   return `<main class="screen home">
     <header class="top"><h1>${a ? 'Workout in progress' : 'Next workout'}</h1><button class="icon" data-act="settings" aria-label="Settings">${ICON.gear}</button></header>
@@ -77,7 +87,6 @@ function home() {
       <ul class="preview">${list}</ul>
     </div>
     <div class="dock">
-      ${a ? '' : `<div class="seg" role="group" aria-label="Choose day">${['A', 'B'].map(d => `<button data-act="day" data-id="${d}" aria-pressed="${d === day}">Day ${d}</button>`).join('')}</div>`}
       <button class="primary" data-act="start">${a ? 'Resume' : 'Start'}</button>
       ${a ? '<button class="plain" data-act="finish">End this workout</button>' : ''}
     </div></main>`;
@@ -89,12 +98,13 @@ function exerciseHtml(ex) {
   const pressed = (act, on, label) => `<button class="act" data-act="${act}" data-id="${ex.id}" aria-pressed="${on}">${on ? ICON.check : ''}${label}</button>`;
   let html = `<div class="${cur ? 'current' : ''} ${i.logged ? 'ok' : ''}" id="ex-${ex.id}">
     <button class="row" data-act="select" data-id="${ex.id}" ${off ? 'disabled' : ''} ${cur ? 'aria-current="true"' : ''}>
-      <span class="mark">${i.logged ? ICON.check : ''}</span>
+      <span class="pic">${thumb(i.lift)}${i.logged ? `<span class="mark">${ICON.check}</span>` : ''}</span>
       <span>${esc(i.L.name)}<small>${ex.sets} × ${esc(ex.reps)}</small></span>
       <span class="kg">${i.kg != null ? `${i.kg} kg` : ''}</span></button>`;
   if (off) html += '<p class="info muted">Off for now. You can turn it on in Settings.</p>';
   else if (cur) {
-    html += `<div class="info"><p>${esc(i.L.note ?? ex.note)}</p>${i.L.cue ? `<p class="muted">${esc(i.L.cue)}</p>` : ''}
+    html += `<div class="info"><img class="demo" src="pics/${picOf(i.lift)}.webp" alt="How to do it: ${esc(i.L.name)}">
+      <p>${esc(i.L.note ?? ex.note)}</p>${i.L.cue ? `<p class="muted">${esc(i.L.cue)}</p>` : ''}
       ${i.back ? '<p><b>If the pain is sharp, stop this exercise today.</b></p>' : ''}
       ${i.s.warn ? `<p><b>Your back felt off twice in a row here. ${ex.lifts.length > 1 ? 'Try the swap.' : 'Consider skipping it.'}</b></p>` : ''}
       <div class="acts">${ex.lifts.length > 1 && !i.logged ? `<button class="act" data-act="swap" data-id="${ex.id}">${ICON.swap}Swap</button>` : ''}
@@ -185,10 +195,13 @@ function settings() {
     <div class="body">
       <h2>Backup</h2><p class="muted">Your logs exist only on this phone. ${state.lastExport ? `Last backup: ${esc(fmtDate(state.lastExport))}.` : 'No backup yet.'}</p>
       <div class="stack"><button class="wide" data-act="export">Save backup file</button><button class="wide" data-act="import">Restore from backup file</button></div>
+      ${state.active || mustAskDay(state) ? '' : `<h2>Next workout</h2><p class="muted">The days alternate by themselves. Change this only if it's wrong.</p>
+      <div class="seg" role="group" aria-label="Next workout">${['A', 'B'].map(d => `<button data-act="day" data-id="${d}" aria-pressed="${d === nextDay(state)}">Day ${d}</button>`).join('')}</div>`}
       <h2>Back care</h2><p class="muted">Only turn this on once a physio says it's fine.</p>
       <button class="act" data-act="overhead" aria-pressed="${set.overhead}">${set.overhead ? ICON.check : ''}Overhead triceps extension</button>
       <h2>Exercises</h2><p class="muted">If you remember a weight from before your break, add it. It's used to suggest your first weight.</p>${lifts}
       <h2>Delete</h2><button class="wide" data-act="wipe">Delete all data</button>
+      <p class="muted credit">Most exercise pictures are adapted from <a href="https://github.com/everkinetic/data">Everkinetic</a>, licence <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
     </div></main>`;
 }
 
@@ -203,7 +216,7 @@ function render(scrollTo) {
   $('.body').scrollTop = top;
   if (f.act) document.querySelector(`#app [data-act="${f.act}"]${f.id ? `[data-id="${f.id}"]` : ''}${f.n ? `[data-n="${f.n}"]` : ''}`)?.focus({preventScroll: true});
   if (r === 'session' && (scrollTo || !same) && state.active.current)
-    $('#ex-' + state.active.current)?.scrollIntoView({block: 'center', behavior: same ? 'smooth' : 'auto'});
+    $('#ex-' + state.active.current)?.scrollIntoView({block: 'start'});
   tick(); wake();
 }
 const update = scroll => { if (state.active) state.active.touched = Date.now(); save(); render(scroll); };
@@ -261,8 +274,9 @@ function endWorkout() {
   }
   state.active = null;
   if (!Object.keys(a.entries).length) { save(); toast('Nothing logged, so nothing saved'); return go('home', true); }
+  const real = trained(a);
   finished = {day: a.day, start: a.start, end: a.touched, entries: a.entries};
-  state.sessions.push(finished); dayChoice = null; save(); go('finish', true);
+  state.sessions.push(finished); state.nextDay = real ? null : a.day; save(); go('finish', true);
 }
 async function exportData() {
   const {active, ...rest} = state;
@@ -294,11 +308,11 @@ async function copy() {
 const actions = {
   home: () => go('home', true),
   settings: () => go('settings'),
-  day: id => { dayChoice = id; render(); },
+  day: id => { state.nextDay = id; save(); render(); },
   start: () => {
     navigator.storage?.persist?.(); // asks the phone not to clean up this data
     if (!state.active) {
-      const day = dayChoice ?? nextDay(state), now = Date.now();
+      const day = nextDay(state), now = Date.now();
       state.active = {day, start: now, touched: now, entries: {}, drafts: {}, undo: [], timer: null, current: mainExercises(state, day)[0].id};
       save();
     }
@@ -340,7 +354,7 @@ const actions = {
   physio: id => { state.settings.physio[id] = !state.settings.physio[id]; save(); render(); },
   old: id => numberPad(LIFTS[id].name, state.settings.old[id], unit(id), kg => { state.settings.old[id] = kg; save(); render(); }),
   wipe: () => ask('Delete all data?', `This removes ${count(state)} from this phone. Without a backup file you can't get them back.`, 'Delete everything', () => {
-    state = newState(); finished = null; dayChoice = null; localStorage.removeItem(KEY + '-damaged'); save(); go('home', true); toast('All data deleted');
+    state = newState(); finished = null; localStorage.removeItem(KEY + '-damaged'); save(); go('home', true); toast('All data deleted');
   }),
   install: async () => { const e = installEvent; installEvent = null; await e.prompt(); render(); },
 };

@@ -6,7 +6,7 @@ const N = name => ({name, kind: 'none'});
 
 export const LIFTS = {
   'leg-press': W('Leg press', {care: true, cue: 'Lower back stays flat on the pad'}),
-  'leg-press-high': W('Leg press, feet higher', {care: true, cue: 'Lower back stays flat on the pad'}),
+  'leg-press-high': W('Leg press, feet higher', {pic: 'leg-press', care: true, cue: 'Lower back stays flat on the pad'}),
   'hack-squat': W('Hack squat', {care: true, cue: 'Look straight ahead'}),
   'smith-squat': W('Smith machine squat', {care: true, cue: 'Look straight ahead'}),
   'calf-raise': W('Calf raise on the leg press'),
@@ -15,7 +15,7 @@ export const LIFTS = {
   'lat-pulldown': W('Lat pulldown', {cue: 'Look straight ahead'}),
   'face-pull': W('Face pull (cable, rope)', {cue: 'Look straight ahead'}),
   'leg-curl': W('Seated leg curl'),
-  'leg-curl-2': W('Seated leg curl, other machine'),
+  'leg-curl-2': W('Seated leg curl, other machine', {pic: 'leg-curl'}),
   'hip-abduction': W('Hip abduction machine'),
   'side-leg-raise': N('Side-lying leg raise on a mat'),
   'curl-db': D('Dumbbell biceps curl', {start: 10, cue: 'Turn with your feet when you pick up or put down weights'}),
@@ -37,6 +37,8 @@ export const LIFTS = {
   'knee-raise': N("Hanging knee raise (captain's chair)"),
   'reverse-crunch': N('Reverse crunch on a mat'),
 };
+
+export const picOf = lift => LIFTS[lift].pic ?? lift;
 
 // group = superset. slot = exercises that remember the same chosen variant. The first lift is the default.
 const ex = (id, lifts, sets, reps, rest, note, o = {}) => ({id, lifts, sets, reps, rest, note, ...o});
