@@ -5,6 +5,7 @@ import {newState, isDone, isExtra, isOff, mainExercises, stepOf, nextDay, mustAs
 
 import {homeCard, progressScreen, wireProgress} from './progress-view.js';
 import {targetOf} from './progress.js';
+import {quoteHtml, foodCard, foodSheet} from './daily.js';
 
 const KEY = 'gym-logger', DAY_MS = 864e5;
 const count = s => `${s.sessions.length} workout${s.sessions.length === 1 ? '' : 's'}`;
@@ -84,13 +85,15 @@ function home() {
   return `<main class="screen home">
     <header class="top"><h1>${a ? 'Workout in progress' : 'Next workout'}</h1><button class="icon" data-act="settings" aria-label="Settings">${ICON.gear}</button></header>
     <div class="body">
+      ${quoteHtml(Date.now(), esc)}
       <div class="big">Day ${day}</div><p class="muted">${esc(DAYS[day].title)}</p>
       ${inComeback(state, day) ? `<span class="tag">Comeback ${comebackNumber(state)} of 4: keep it easy</span>` : ''}
       ${homeCard(state, Date.now())}
+      ${foodCard(state, Date.now(), esc)}
       ${since && Date.now() - since > 30 * DAY_MS ? '<button class="notice" data-act="export">No backup in the last 30 days. Tap to save one</button>' : ''}
       ${installEvent ? '<button class="notice" data-act="install">Install on this phone</button>' : ''}
-      ${last ? `<button class="notice" data-act="last">Last: Day ${last.day}, ${esc(fmtDate(last.start))}</button>` : ''}
       <ul class="preview">${list}</ul>
+      ${last ? `<button class="notice" data-act="last">Last: Day ${last.day}, ${esc(fmtDate(last.start))}</button>` : ''}
     </div>
     <div class="dock">
       <button class="primary" data-act="start">${a ? 'Resume' : 'Start'}</button>
@@ -346,6 +349,7 @@ function dreamSheet() {
 const actions = {
   progress: () => go('progress'),
   dream: dreamSheet, past: pastSheet,
+  food: () => openSheet(foodSheet(state, Date.now(), esc), v => { sheet.close(); if (v === 'weight') actions.measure('kg'); }),
   target: id => numberPad(`Target: ${LIFTS[id].name}`, targetOf(state, id), unit(id), kg => { state.targets[id] = kg; save(); render(); }),
   'arm-target': () => numberPad('Target arm size', state.armTarget, 'cm', cm => { state.armTarget = cm; save(); render(); }),
   measure: id => numberPad(id === 'arm' ? 'Arm size today' : 'Body weight today', state.body.findLast(b => b[id])?.[id], id === 'arm' ? 'cm' : 'kg', v => {
@@ -439,7 +443,12 @@ async function wake() {
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   locking = false;
 }
-document.addEventListener('visibilitychange', () => { wake(); tick(); });
+let shownDay = new Date().toDateString();
+document.addEventListener('visibilitychange', () => {
+  wake(); tick();
+  const today = new Date().toDateString(); // a new day: new quote and tip
+  if (!document.hidden && today !== shownDay) { shownDay = today; if (route() === 'home' && !sheet.open) render(); }
+});
 addEventListener('hashchange', () => { if (sheet.open) sheet.close(); render(); });
 addEventListener('storage', e => { if (e.key === KEY) { state = load(); render(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (route() === 'home') render(); });
